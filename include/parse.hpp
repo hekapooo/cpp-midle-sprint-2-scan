@@ -1,8 +1,13 @@
 #pragma once
 
+#include <charconv>
+#include <concepts>
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -10,12 +15,75 @@
 
 namespace stdx::details {
 
-// здесь ваш код
+template <typename T>
+concept SignedIntType =
+    !std::is_reference_v<T> &&
+    (std::same_as<std::remove_cv_t<T>, std::int8_t> || std::same_as<std::remove_cv_t<T>, std::int16_t> ||
+     std::same_as<std::remove_cv_t<T>, std::int32_t> || std::same_as<std::remove_cv_t<T>, std::int64_t>);
 
-// Функция для парсинга значения с учетом спецификатора формата
+template <typename T>
+concept UnsignedIntType =
+    !std::is_reference_v<T> &&
+    (std::same_as<std::remove_cv_t<T>, std::uint8_t> || std::same_as<std::remove_cv_t<T>, std::uint16_t> ||
+     std::same_as<std::remove_cv_t<T>, std::uint32_t> || std::same_as<std::remove_cv_t<T>, std::uint64_t>);
+
+template <typename T>
+concept FloatType =
+    !std::is_reference_v<T> && (std::same_as<std::remove_cv_t<T>, float> || std::same_as<std::remove_cv_t<T>, double>);
+
+template <typename T>
+concept StringType = !std::is_reference_v<T> && (std::same_as<std::remove_cv_t<T>, std::string> ||
+                                                 std::same_as<std::remove_cv_t<T>, std::string_view>);
+
+// Digitals
+template <typename T>
+    requires(SignedIntType<T> || UnsignedIntType<T> || FloatType<T>)
+std::expected<T, scan_error> parse_value(std::string_view input) {
+    std::remove_cv_t<T> value{};
+    auto [ptr, ec] = std::from_chars(input.data(), input.data() + input.size(), value);
+    if (ec != std::errc{} || ptr != input.data() + input.size()) {
+        return std::unexpected(scan_error{"Failed to parse numeric value"});
+    }
+
+    return value;
+}
+
+// String
+template <typename T>
+    requires(StringType<T>)
+std::expected<T, scan_error> parse_value(std::string_view input) {
+    return std::remove_cv_t<T>{input};
+}
+
 template <typename T>
 std::expected<T, scan_error> parse_value_with_format(std::string_view input, std::string_view fmt) {
-    // здесь ваш код
+    if (input.empty()) {
+        return std::unexpected(scan_error{"Input placeholder is empty!"});
+    }
+
+    if constexpr (SignedIntType<T>) {
+        if (!fmt.empty() && fmt != "%d") {
+            return std::unexpected(scan_error{"Invalid format specifier for signed integer!"});
+        }
+        return parse_value<T>(input);
+    } else if constexpr (UnsignedIntType<T>) {
+        if (!fmt.empty() && fmt != "%u") {
+            return std::unexpected(scan_error{"Invalid format specifier for unsigned integer!"});
+        }
+        return parse_value<T>(input);
+    } else if constexpr (FloatType<T>) {
+        if (!fmt.empty() && fmt != "%f") {
+            return std::unexpected(scan_error{"Invalid format specifier for floating point!"});
+        }
+        return parse_value<T>(input);
+    } else if constexpr (StringType<T>) {
+        if (!fmt.empty() && fmt != "%s") {
+            return std::unexpected(scan_error{"Invalid format specifier for string"});
+        }
+        return parse_value<T>(input);
+    } else {
+        return std::unexpected(scan_error{"Unsupported type!"});
+    }
 }
 
 // Функция для проверки корректности входных данных и выделения из обеих строк интересующих данных для парсинга
@@ -70,4 +138,4 @@ parse_sources(std::string_view input, std::string_view format) {
     return std::pair{format_parts, input_parts};
 }
 
-} // namespace stdx::details
+}  // namespace stdx::details
